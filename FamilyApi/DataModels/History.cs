@@ -2,8 +2,8 @@
 {
     public class History : BaseItem
     {
-        DateTime DateStart { get; set; }
-        DateTime DateEnd { get; set; }
-        string? Type { get; set; }
+        public DateTime DateStart { get; set; }      
+        public DateTime DateEnd { get; set; }
+        public string? Type { get; set; }
     }
 }
