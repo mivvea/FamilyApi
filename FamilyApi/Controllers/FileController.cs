@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿using FamilyApi.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 
@@ -51,7 +52,7 @@ namespace FamilyApi.Controllers
         public IActionResult Get(string filePath)
         {
             filePath = filePath.Replace("%2F", "\\").TrimStart('/', '\\');
-            if (!System.IO.File.Exists(filePath))
+            if (!UploadStore.Contains(filePath) || !System.IO.File.Exists(filePath))
                 return NotFound();
 
             var contentType = GetContentType(filePath);

@@ -1,7 +1,8 @@
 ﻿using FamilyApi.DataModels;
 using FamilyApi.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
+using MongoDB.Driver;
 
 namespace FamilyApi.Controllers
 {
@@ -12,8 +13,11 @@ namespace FamilyApi.Controllers
         private readonly UserService _userService;
         private readonly JwtService _jwtService;
 
-        public UserController(UserService userService, JwtService jwtService)
+        private readonly GroupAccess _access;
+
+        public UserController(UserService userService, JwtService jwtService, IMongoDatabase database)
         {
+            _access = new GroupAccess(database);
             _userService = userService;
             _jwtService = jwtService;
         }
@@ -40,27 +44,32 @@ namespace FamilyApi.Controllers
             return Ok(new { Token = token });
         }
 
+        [Authorize]
         [HttpPut("edit")]
         public async Task<IActionResult> EditUser([FromBody] UserRequest editRequest)
         {
-            var userName = User.FindFirst(ClaimTypes.Name)?.Value;
-            if (string.IsNullOrEmpty(userName))
+            var me = await _access.CurrentUserAsync(User);
+            if (me == null)
                 return Unauthorized();
 
-            var updatedUser = await _userService.UpdateUserAsync(userName, editRequest);
+            var updatedUser = await _userService.UpdateUserAsync(me.Name, editRequest);
             if (updatedUser == null)
                 return BadRequest("Failed to update user. Name might already exist.");
 
             return Ok(new { Message = "User updated successfully", UserId = updatedUser.Id });
         }
 
+        // Only people who share a group with me
+        [Authorize]
         [HttpGet("list")]
         public async Task<IActionResult> List()
         {
-            var users = _userService.GetUsersWithNameAndPhoto();
-            if (users == null)
-                return BadRequest("No Users");
-            return Ok(users);
+            var me = await _access.CurrentUserAsync(User);
+            if (me?.Id == null)
+                return Unauthorized();
+
+            var ids = await _access.VisibleIdsAsync(me.Id);
+            return Ok(_userService.GetUsersWithNameAndPhoto(ids));
         }
     }
 }

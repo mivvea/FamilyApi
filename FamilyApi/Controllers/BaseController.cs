@@ -1,9 +1,9 @@
 ﻿using FamilyApi.DataModels;
+using FamilyApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using System.Security.Claims;
 
 namespace FamilyApi.Controllers
 {
@@ -13,27 +13,36 @@ namespace FamilyApi.Controllers
     public class BaseController<T> : ControllerBase where T : BaseItem
     {
         protected readonly IMongoCollection<T> _collection;
+        private readonly GroupAccess _access;
 
         public BaseController(IMongoDatabase database, string collectionName)
         {
             _collection = database.GetCollection<T>(collectionName);
+            _access = new GroupAccess(database);
+        }
+
+        // Items added by me or by someone who shares a group with me
+        protected async Task<FilterDefinition<T>> VisibleAsync()
+        {
+            var names = await _access.VisibleNamesAsync(User);
+            return Builders<T>.Filter.In(x => x.AddedBy, names);
         }
 
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
-            var items = await _collection.Find(new BsonDocument()).ToListAsync();
+            var items = await _collection.Find(await VisibleAsync()).ToListAsync();
             return Ok(items);
         }
 
         [HttpGet("my")]
         public async Task<IActionResult> GetMy()
         {
-            var userName = User.FindFirst(ClaimTypes.Name)?.Value;
-            if (string.IsNullOrEmpty(userName))
+            var me = await _access.CurrentUserAsync(User);
+            if (me == null)
                 return Unauthorized();
 
-            var filter = Builders<T>.Filter.Eq(x => x.AddedBy, userName);
+            var filter = Builders<T>.Filter.Eq(x => x.AddedBy, me.Name);
             var items = await _collection.Find(filter).ToListAsync();
 
             return Ok(items);
@@ -42,11 +51,11 @@ namespace FamilyApi.Controllers
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] T item)
         {
-            var userName = User.FindFirst(ClaimTypes.Name)?.Value;
-            if (string.IsNullOrEmpty(userName))
+            var me = await _access.CurrentUserAsync(User);
+            if (me == null)
                 return Unauthorized();
 
-            item.AddedBy = userName;
+            item.AddedBy = me.Name;
             await _collection.InsertOneAsync(item);
 
             return Ok(item);
@@ -55,14 +64,13 @@ namespace FamilyApi.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(string id)
         {
-            var filter =  Builders<T>.Filter.Eq(x => x.Id, id);
+            var filter = Builders<T>.Filter.Eq(x => x.Id, id) & await VisibleAsync();
             var existingItem = await _collection.Find(filter).FirstOrDefaultAsync();
 
             if (existingItem == null)
                 return NotFound();
 
-            if (!string.IsNullOrEmpty(existingItem.Photo) && System.IO.File.Exists(existingItem.Photo))
-                System.IO.File.Delete(existingItem.Photo);
+            UploadStore.Delete(existingItem.Photo);
 
             var result = await _collection.DeleteOneAsync(filter);
             if (result.DeletedCount == 0)
@@ -74,14 +82,15 @@ namespace FamilyApi.Controllers
         [HttpPut("{id}")]
         public async Task<IActionResult> Edit(string id, [FromBody] T updatedItem)
         {
-            var filter = Builders<T>.Filter.Eq(x => x.Id, id);
+            var filter = Builders<T>.Filter.Eq(x => x.Id, id) & await VisibleAsync();
             var existingItem = await _collection.Find(filter).FirstOrDefaultAsync();
 
             if (existingItem == null)
                 return NotFound();
 
-            if (!string.IsNullOrEmpty(existingItem.Photo) && System.IO.File.Exists(existingItem.Photo))
-                System.IO.File.Delete(existingItem.Photo);
+            // Keep the file unless the photo really changed
+            if (existingItem.Photo != updatedItem.Photo)
+                UploadStore.Delete(existingItem.Photo);
 
             updatedItem.Id = existingItem.Id;
             updatedItem.AddedBy = existingItem.AddedBy;
@@ -93,12 +102,10 @@ namespace FamilyApi.Controllers
         [HttpGet("random")]
         public async Task<IActionResult> Random()
         {
-            var pipeline = new[]
-            {
-            new BsonDocument("$sample", new BsonDocument("size", 1))
-        };
-
-            var item = await _collection.Aggregate<T>(pipeline).FirstOrDefaultAsync();
+            var item = await _collection.Aggregate()
+                .Match(await VisibleAsync())
+                .AppendStage<T>(new BsonDocument("$sample", new BsonDocument("size", 1)))
+                .FirstOrDefaultAsync();
 
             return Ok(item);
         }

@@ -1,4 +1,5 @@
 ﻿using FamilyApi.DataModels;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace FamilyApi.Services
@@ -7,8 +8,11 @@ namespace FamilyApi.Services
     {
         private readonly IMongoCollection<User> _users;
 
+        private readonly IMongoDatabase _database;
+
         public UserService(IMongoDatabase database)
         {
+            _database = database;
             _users = database.GetCollection<User>("users");
         }
 
@@ -16,6 +20,10 @@ namespace FamilyApi.Services
         {
             var existingUser = await _users.Find(u => u.Name == existingName).FirstOrDefaultAsync();
             var filter = Builders<User>.Filter.Eq(x => x.Id, existingUser.Id);
+            var newName = string.IsNullOrWhiteSpace(userRequest.Name) ? existingName : userRequest.Name;
+            // Two users with one name would see each other's items
+            if (newName != existingName && await _users.Find(u => u.Name == newName).AnyAsync())
+                return null;
             if (!string.IsNullOrWhiteSpace(userRequest.Password))
             {
                 var hashedPassword = BCrypt.Net.BCrypt.HashPassword(userRequest.Password);
@@ -26,18 +34,24 @@ namespace FamilyApi.Services
             }
             if (userRequest.Photo != existingUser.Photo) 
             {
-                if (!string.IsNullOrEmpty(existingUser.Photo))
-                {
-                    if (File.Exists(existingUser.Photo))
-                        File.Delete(existingUser.Photo);
-                }
+                UploadStore.Delete(existingUser.Photo);
                 existingUser.Photo = userRequest.Photo;
             }
-            existingUser.Name = userRequest.Name ?? existingUser.Name;
+            existingUser.Name = newName;
             existingUser.DarkMode = userRequest.DarkMode ?? existingUser.DarkMode;
             existingUser.Background = userRequest.Background ?? existingUser.Background;
             existingUser.Color = userRequest.Color ?? existingUser.Color;
             await _users.ReplaceOneAsync(filter, existingUser);
+            if (newName != existingName)
+            {
+                // Items remember their author by name, so rename those too
+                foreach (var collection in new[] { "dishes", "movies", "travel", "history", "memories" })
+                {
+                    await _database.GetCollection<BsonDocument>(collection).UpdateManyAsync(
+                        Builders<BsonDocument>.Filter.Eq("addedBy", existingName),
+                        Builders<BsonDocument>.Update.Set("addedBy", newName));
+                }
+            }
             return existingUser;
         }
 
@@ -69,10 +83,10 @@ namespace FamilyApi.Services
 
             return user;
         }
-        public List<dynamic> GetUsersWithNameAndPhoto()
+        public List<dynamic> GetUsersWithNameAndPhoto(List<string> ids)
         {
             var projection = Builders<User>.Projection.Include(u => u.Name).Include(u => u.Photo).Include(u=> u.Background).Include(u=> u.DarkMode).Include(u=> u.Color);
-            var users = _users.Find(FilterDefinition<User>.Empty).Project<dynamic>(projection).ToList();
+            var users = _users.Find(Builders<User>.Filter.In(u => u.Id, ids)).Project<dynamic>(projection).ToList();
             return users;
         }
 
