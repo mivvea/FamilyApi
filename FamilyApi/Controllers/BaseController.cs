@@ -14,11 +14,13 @@ namespace FamilyApi.Controllers
     {
         protected readonly IMongoCollection<T> _collection;
         private readonly GroupAccess _access;
+        private readonly IMongoDatabase _database;
 
         public BaseController(IMongoDatabase database, string collectionName)
         {
             _collection = database.GetCollection<T>(collectionName);
             _access = new GroupAccess(database);
+            _database = database;
         }
 
         // Items added by me or by someone who shares a group with me
@@ -70,11 +72,11 @@ namespace FamilyApi.Controllers
             if (existingItem == null)
                 return NotFound();
 
-            UploadStore.Delete(existingItem.Photo);
-
             var result = await _collection.DeleteOneAsync(filter);
             if (result.DeletedCount == 0)
                 return NotFound();
+
+            await UploadStore.DeleteIfUnusedAsync(_database, existingItem.Photo);
 
             return Ok();
         }
@@ -88,14 +90,15 @@ namespace FamilyApi.Controllers
             if (existingItem == null)
                 return NotFound();
 
-            // Keep the file unless the photo really changed
-            if (existingItem.Photo != updatedItem.Photo)
-                UploadStore.Delete(existingItem.Photo);
-
             updatedItem.Id = existingItem.Id;
             updatedItem.AddedBy = existingItem.AddedBy;
 
             await _collection.ReplaceOneAsync(filter, updatedItem);
+
+            // The old file goes only if the photo changed and nothing else uses it
+            if (existingItem.Photo != updatedItem.Photo)
+                await UploadStore.DeleteIfUnusedAsync(_database, existingItem.Photo);
+
             return Ok(updatedItem);
         }
 
