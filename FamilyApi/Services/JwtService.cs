@@ -10,10 +10,14 @@ namespace FamilyApi.Services
     public class JwtService
     {
         private readonly string _secretKey;
+        private readonly string _issuer;
+        private readonly string _audience;
 
         public JwtService(IOptions<AppSettings> appSettings)
         {
             _secretKey = appSettings.Value.SecretKey;
+            _issuer = appSettings.Value.Issuer;
+            _audience = appSettings.Value.Audience;
         }
 
         // Generate a JWT token
@@ -29,8 +33,8 @@ namespace FamilyApi.Services
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
             var token = new JwtSecurityToken(
-                issuer: "yourapp.com",
-                audience: "yourapp.com",
+                issuer: _issuer,
+                audience: _audience,
                 claims: claims,
                 expires: DateTime.Now.AddHours(2),
                 signingCredentials: creds
