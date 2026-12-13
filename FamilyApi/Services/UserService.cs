@@ -32,9 +32,9 @@ namespace FamilyApi.Services
                     existingUser.PasswordHash = hashedPassword;
                 }
             }
+            var oldPhoto = existingUser.Photo;
             if (userRequest.Photo != existingUser.Photo) 
             {
-                UploadStore.Delete(existingUser.Photo);
                 existingUser.Photo = userRequest.Photo;
             }
             existingUser.Name = newName;
@@ -42,6 +42,8 @@ namespace FamilyApi.Services
             existingUser.Background = userRequest.Background ?? existingUser.Background;
             existingUser.Color = userRequest.Color ?? existingUser.Color;
             await _users.ReplaceOneAsync(filter, existingUser);
+            if (oldPhoto != existingUser.Photo)
+                await UploadStore.DeleteIfUnusedAsync(_database, oldPhoto);
             if (newName != existingName)
             {
                 // Items remember their author by name, so rename those too
