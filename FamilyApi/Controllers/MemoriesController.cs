@@ -12,8 +12,11 @@ namespace FamilyApi.Controllers
         {
             var from = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             var to = from.AddYears(1);
+            var filter = await VisibleAsync()
+                & Builders<Memory>.Filter.Gte(m => m.Date, from)
+                & Builders<Memory>.Filter.Lt(m => m.Date, to);
             var items = await _collection
-                .Find(m => m.Date >= from && m.Date < to)
+                .Find(filter)
                 .SortBy(m => m.Date)
                 .ToListAsync();
             return Ok(items);
