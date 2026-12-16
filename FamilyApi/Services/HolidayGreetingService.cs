@@ -48,7 +48,9 @@ namespace FamilyApi.Services
                 return 0;
 
             using var scope = scopes.CreateScope();
-            var users = scope.ServiceProvider.GetRequiredService<IMongoDatabase>().GetCollection<User>("users");
+            var database = scope.ServiceProvider.GetRequiredService<IMongoDatabase>();
+            var access = new GroupAccess(database);
+            var users = database.GetCollection<User>("users");
             var recipients = await users.Find(u => u.Email != null && u.Email != "").ToListAsync(cancellation);
 
             var sent = 0;
@@ -62,7 +64,7 @@ namespace FamilyApi.Services
 
                     try
                     {
-                        var (subject, html) = GreetingMessages.Build(kind, user, now.Year, _settings.SiteUrl);
+                        var (subject, html) = GreetingMessages.Build(kind, user, now.Year, _settings.SiteUrl, await access.SignatureAsync(user));
                         await mail.SendAsync(user.Email!, subject, html);
                         // Remembered only after it went out, so a failed send is tried again later
                         await users.UpdateOneAsync(u => u.Id == user.Id, Builders<User>.Update.AddToSet(u => u.GreetingsSent, key), cancellationToken: cancellation);

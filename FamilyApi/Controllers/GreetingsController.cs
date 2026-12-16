@@ -1,4 +1,5 @@
-﻿using FamilyApi.Services;
+﻿using FamilyApi.DataModels;
+using FamilyApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -36,22 +37,48 @@ namespace FamilyApi.Controllers
         [HttpPost("test")]
         public async Task<IActionResult> Test([FromQuery] string kind = GreetingMessages.Christmas)
         {
-            if (!GreetingMessages.IsKnown(kind))
-                return BadRequest("Kind must be christmas or birthday.");
-
-            var me = await new GroupAccess(database).CurrentUserAsync(User);
+            var access = new GroupAccess(database);
+            var me = await access.CurrentUserAsync(User);
             if (me == null)
                 return Unauthorized();
-            if (string.IsNullOrWhiteSpace(me.Email))
-                return BadRequest("Add your email in your profile first.");
+
+            return await SendAsync(access, me, kind);
+        }
+
+        // Sends a greeting to someone who shares a group with the signed-in user
+        [Authorize]
+        [HttpPost("send")]
+        public async Task<IActionResult> Send([FromQuery] string userId, [FromQuery] string kind)
+        {
+            var access = new GroupAccess(database);
+            var me = await access.CurrentUserAsync(User);
+            if (me?.Id == null)
+                return Unauthorized();
+
+            if (!(await access.VisibleIdsAsync(me.Id)).Contains(userId))
+                return NotFound("That person isn't in one of your groups.");
+
+            var recipient = await database.GetCollection<User>("users").Find(u => u.Id == userId).FirstOrDefaultAsync();
+            if (recipient == null)
+                return NotFound("That person isn't in one of your groups.");
+
+            return await SendAsync(access, recipient, kind);
+        }
+
+        private async Task<IActionResult> SendAsync(GroupAccess access, User recipient, string kind)
+        {
+            if (!GreetingMessages.IsKnown(kind))
+                return BadRequest("Kind must be christmas or birthday.");
+            if (string.IsNullOrWhiteSpace(recipient.Email))
+                return BadRequest($"{recipient.Name} hasn't added an email address yet.");
             if (!mail.IsConfigured)
                 return BadRequest("The server has no mail settings yet.");
 
             try
             {
-                var (subject, html) = GreetingMessages.Build(kind, me, DateTime.UtcNow.Year, _settings.SiteUrl);
-                await mail.SendAsync(me.Email, subject, html);
-                return Ok(new { Message = $"Sent to {me.Email}" });
+                var (subject, html) = GreetingMessages.Build(kind, recipient, DateTime.UtcNow.Year, _settings.SiteUrl, await access.SignatureAsync(recipient));
+                await mail.SendAsync(recipient.Email, subject, html);
+                return Ok(new { Message = $"Sent to {recipient.Name}" });
             }
             catch (Exception ex)
             {
