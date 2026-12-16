@@ -15,7 +15,7 @@ namespace FamilyApi.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            while (!stoppingToken.IsCancellationRequested)
+            while (_settings.AutoSend && !stoppingToken.IsCancellationRequested)
             {
                 try
                 {

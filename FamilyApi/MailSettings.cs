@@ -17,6 +17,8 @@
         public int SendHour { get; set; } = 8;
         // MM-dd
         public string ChristmasDate { get; set; } = "12-25";
+        // Off by default: greetings then go out only when someone calls /Greetings/test or /Greetings/run
+        public bool AutoSend { get; set; }
         // Lets an outside scheduler call /Greetings/run when the host puts the app to sleep. Empty disables it.
         public string? RunKey { get; set; }
     }

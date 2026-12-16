@@ -17,6 +17,8 @@ namespace FamilyApi.DataModels
         public string? Email { get; set; }
         // yyyy-MM-dd
         public string? Birthday { get; set; }
+        // Which year-in-review style to show: auto, classic, christmas or birthday
+        public string? StoryTheme { get; set; }
         // Greetings already emailed, like "christmas-2026", so each goes out once
         public List<string>? GreetingsSent { get; set; }
     }
