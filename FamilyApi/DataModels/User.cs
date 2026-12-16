@@ -14,5 +14,10 @@ namespace FamilyApi.DataModels
         public int? DarkMode { get; set; }
         public string? Background { get; set; }
         public string? Color { get; set; }
+        public string? Email { get; set; }
+        // yyyy-MM-dd
+        public string? Birthday { get; set; }
+        // Greetings already emailed, like "christmas-2026", so each goes out once
+        public List<string>? GreetingsSent { get; set; }
     }
 }

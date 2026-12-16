@@ -41,6 +41,8 @@ namespace FamilyApi.Services
             existingUser.DarkMode = userRequest.DarkMode ?? existingUser.DarkMode;
             existingUser.Background = userRequest.Background ?? existingUser.Background;
             existingUser.Color = userRequest.Color ?? existingUser.Color;
+            existingUser.Email = Clearable(userRequest.Email, existingUser.Email);
+            existingUser.Birthday = Clearable(userRequest.Birthday, existingUser.Birthday);
             await _users.ReplaceOneAsync(filter, existingUser);
             if (oldPhoto != existingUser.Photo)
                 await UploadStore.DeleteIfUnusedAsync(_database, oldPhoto);
@@ -56,6 +58,10 @@ namespace FamilyApi.Services
             }
             return existingUser;
         }
+
+        // Null keeps the old value, blank removes it
+        private static string? Clearable(string? requested, string? current) =>
+            requested == null ? current : string.IsNullOrWhiteSpace(requested) ? null : requested.Trim();
 
         public async Task<User?> CreateUserAsync(string name, string password)
         {
@@ -87,7 +93,7 @@ namespace FamilyApi.Services
         }
         public List<dynamic> GetUsersWithNameAndPhoto(List<string> ids)
         {
-            var projection = Builders<User>.Projection.Include(u => u.Name).Include(u => u.Photo).Include(u=> u.Background).Include(u=> u.DarkMode).Include(u=> u.Color);
+            var projection = Builders<User>.Projection.Include(u => u.Name).Include(u => u.Photo).Include(u=> u.Background).Include(u=> u.DarkMode).Include(u=> u.Color).Include(u => u.Birthday);
             var users = _users.Find(Builders<User>.Filter.In(u => u.Id, ids)).Project<dynamic>(projection).ToList();
             return users;
         }
