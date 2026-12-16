@@ -12,6 +12,11 @@ builder.Services.AddSingleton<IMongoClient, MongoClient>(sp =>new MongoClient(bu
 builder.Services.AddScoped<IMongoDatabase>(sp => sp.GetRequiredService<IMongoClient>().GetDatabase("sample_mflix"));
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<JwtService>();
+builder.Services.Configure<MailSettings>(builder.Configuration.GetSection("Mail"));
+builder.Services.AddSingleton<MailSender>();
+// Also registered as itself, so the controller can trigger a run
+builder.Services.AddSingleton<HolidayGreetingService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<HolidayGreetingService>());
 
 var secretKey = builder.Configuration["AppSettings:SecretKey"];
 if (string.IsNullOrEmpty(secretKey))

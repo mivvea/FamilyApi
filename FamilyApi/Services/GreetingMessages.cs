@@ -1,0 +1,53 @@
+﻿using FamilyApi.DataModels;
+using System.Net;
+
+namespace FamilyApi.Services
+{
+    // The wording and look of the holiday emails
+    public static class GreetingMessages
+    {
+        public const string Christmas = "christmas";
+        public const string Birthday = "birthday";
+
+        public static bool IsKnown(string? kind) => kind is Christmas or Birthday;
+
+        public static (string Subject, string Html) Build(string kind, User user, int year, string siteUrl)
+        {
+            var name = WebUtility.HtmlEncode(user.Name);
+            // The website opens the matching themed video from this link
+            var link = $"{siteUrl.TrimEnd('/')}/?theme={kind}&year={year}#/love";
+
+            if (kind == Christmas)
+            {
+                return ($"Merry Christmas, {user.Name} 🎄", Wrap(
+                    "#0f3d2e", "#fff7e6", "#e8c473", "🎄",
+                    $"Merry Christmas, {name}!",
+                    "Wishing you a warm, quiet and happy Christmas. We put together a little Christmas video of our year, just for you.",
+                    link, "Watch our year"));
+            }
+
+            var age = Age(user.Birthday, year);
+            var years = age is > 0 and < 120 ? $" Another year, {age} in total, and we are so glad you are here." : "";
+            return ($"Happy birthday, {user.Name} 🎂", Wrap(
+                "#5b1a8b", "#fff4fb", "#ffd166", "🎂",
+                $"Happy birthday, {name}!",
+                $"Today is all about you.{years} We made a birthday video with our favourite moments.",
+                link, "Open your birthday video"));
+        }
+
+        public static int? Age(string? birthday, int year) =>
+            DateOnly.TryParseExact(birthday, "yyyy-MM-dd", out var date) ? year - date.Year : null;
+
+        private static string Wrap(string background, string ink, string accent, string icon, string headline, string text, string link, string button) => $$"""
+            <div style="margin:0;padding:24px 12px;background:{{background}};font-family:Georgia,'Times New Roman',serif;">
+              <div style="max-width:480px;margin:0 auto;padding:32px 24px;text-align:center;color:{{ink}};">
+                <div style="font-size:64px;line-height:1;">{{icon}}</div>
+                <h1 style="margin:16px 0 8px;font-size:30px;color:{{accent}};">{{headline}}</h1>
+                <p style="margin:0 0 24px;font-size:17px;line-height:1.5;">{{text}}</p>
+                <a href="{{link}}" style="display:inline-block;padding:14px 28px;border-radius:999px;background:{{accent}};color:{{background}};font-weight:bold;text-decoration:none;">{{button}}</a>
+                <p style="margin:28px 0 0;font-size:13px;opacity:.75;">With love, FamilyApp</p>
+              </div>
+            </div>
+            """;
+    }
+}
