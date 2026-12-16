@@ -43,6 +43,7 @@ namespace FamilyApi.Services
             existingUser.Color = userRequest.Color ?? existingUser.Color;
             existingUser.Email = Clearable(userRequest.Email, existingUser.Email);
             existingUser.Birthday = Clearable(userRequest.Birthday, existingUser.Birthday);
+            existingUser.StoryTheme = Clearable(userRequest.StoryTheme, existingUser.StoryTheme);
             await _users.ReplaceOneAsync(filter, existingUser);
             if (oldPhoto != existingUser.Photo)
                 await UploadStore.DeleteIfUnusedAsync(_database, oldPhoto);

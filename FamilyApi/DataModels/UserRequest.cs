@@ -11,5 +11,6 @@
         // Null keeps the current value, an empty string clears it
         public string? Email { get; set; }
         public string? Birthday { get; set; }
+        public string? StoryTheme { get; set; }
     }
 }

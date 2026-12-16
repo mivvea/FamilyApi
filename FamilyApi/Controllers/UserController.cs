@@ -73,11 +73,16 @@ namespace FamilyApi.Controllers
             if (me == null)
                 return Unauthorized();
 
-            return Ok(new { me.Name, me.Email, me.Birthday });
+            return Ok(new { me.Name, me.Email, me.Birthday, me.StoryTheme });
         }
+
+        private static readonly string[] StoryThemes = ["auto", "classic", "christmas", "birthday"];
 
         private static string? Validate(UserRequest request)
         {
+            if (!string.IsNullOrWhiteSpace(request.StoryTheme) && !StoryThemes.Contains(request.StoryTheme.Trim()))
+                return "Story style must be auto, classic, christmas or birthday.";
+
             if (!string.IsNullOrWhiteSpace(request.Email) && !MailAddress.TryCreate(request.Email.Trim(), out _))
                 return "That email address doesn't look right.";
 
