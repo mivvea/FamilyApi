@@ -8,10 +8,11 @@ namespace FamilyApi.Services
     {
         public const string Christmas = "christmas";
         public const string Birthday = "birthday";
+        public const string Anniversary = "anniversary";
 
-        public static bool IsKnown(string? kind) => kind is Christmas or Birthday;
+        public static bool IsKnown(string? kind) => kind is Christmas or Birthday or Anniversary;
 
-        public static (string Subject, string Html) Build(string kind, User user, int year, string siteUrl, string signature)
+        public static (string Subject, string Html) Build(string kind, User user, int year, string siteUrl, string signature, FamilyGroup? group = null)
         {
             var name = WebUtility.HtmlEncode(user.Name);
             var from = WebUtility.HtmlEncode(signature);
@@ -27,7 +28,19 @@ namespace FamilyApi.Services
                     link, "Watch our year", from));
             }
 
-            var age = Age(user.Birthday, year);
+            if (kind == Anniversary)
+            {
+                var years = DateRules.YearsTo(group?.EffectiveAnniversary, year);
+                var together = years is > 0 and < 100 ? $"{years} {(years == 1 ? "year" : "years")} together" : "Another year together";
+                var where = group == null ? "" : $" in {WebUtility.HtmlEncode(group.Name)}";
+                return ("Happy anniversary 💞", Wrap(
+                    "#7a1238", "#fff1f3", "#ff8fab", "💞",
+                    $"Happy anniversary, {name}!",
+                    $"{together}{where}. We made a little video with the moments we kept. Come and relive them.",
+                    link, "Watch our year", from));
+            }
+
+            var age = DateRules.YearsTo(user.Birthday, year);
             var years = age is > 0 and < 120 ? $" Another year, {age} in total, and we are so glad you are here." : "";
             return ($"Happy birthday, {user.Name} 🎂", Wrap(
                 "#5b1a8b", "#fff4fb", "#ffd166", "🎂",
@@ -35,9 +48,6 @@ namespace FamilyApi.Services
                 $"Today is all about you.{years} We made a birthday video with our favourite moments.",
                 link, "Open your birthday video", from));
         }
-
-        public static int? Age(string? birthday, int year) =>
-            DateOnly.TryParseExact(birthday, "yyyy-MM-dd", out var date) ? year - date.Year : null;
 
         private static string Wrap(string background, string ink, string accent, string icon, string headline, string text, string link, string button, string signature) => $$"""
             <div style="margin:0;padding:24px 12px;background:{{background}};font-family:Georgia,'Times New Roman',serif;">

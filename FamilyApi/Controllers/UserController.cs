@@ -86,9 +86,7 @@ namespace FamilyApi.Controllers
             if (!string.IsNullOrWhiteSpace(request.Email) && !MailAddress.TryCreate(request.Email.Trim(), out _))
                 return "That email address doesn't look right.";
 
-            if (!string.IsNullOrWhiteSpace(request.Birthday)
-                && (!DateOnly.TryParseExact(request.Birthday.Trim(), "yyyy-MM-dd", out var birthday)
-                    || birthday.Year < 1900 || birthday > DateOnly.FromDateTime(DateTime.UtcNow)))
+            if (!string.IsNullOrWhiteSpace(request.Birthday) && !DateRules.IsValidPast(request.Birthday))
                 return "Birthday must be a past date like 1990-05-31.";
 
             return null;

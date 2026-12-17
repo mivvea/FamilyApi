@@ -3,6 +3,7 @@ using FamilyApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using System.Security.Cryptography;
 using System.Text;
@@ -35,20 +36,20 @@ namespace FamilyApi.Controllers
         // Sends the signed-in user a sample, to check the mail settings and the look
         [Authorize]
         [HttpPost("test")]
-        public async Task<IActionResult> Test([FromQuery] string kind = GreetingMessages.Christmas)
+        public async Task<IActionResult> Test([FromQuery] string kind = GreetingMessages.Christmas, [FromQuery] string? groupId = null)
         {
             var access = new GroupAccess(database);
             var me = await access.CurrentUserAsync(User);
-            if (me == null)
+            if (me?.Id == null)
                 return Unauthorized();
 
-            return await SendAsync(access, me, kind);
+            return await SendAsync(me, me, kind, await FindGroupAsync(kind, groupId, me.Id, me.Id));
         }
 
-        // Sends a greeting to someone who shares a group with the signed-in user
+        // Sends a greeting to someone who shares a group with the signed-in user, signed with the sender's name
         [Authorize]
         [HttpPost("send")]
-        public async Task<IActionResult> Send([FromQuery] string userId, [FromQuery] string kind)
+        public async Task<IActionResult> Send([FromQuery] string userId, [FromQuery] string kind, [FromQuery] string? groupId = null)
         {
             var access = new GroupAccess(database);
             var me = await access.CurrentUserAsync(User);
@@ -62,13 +63,34 @@ namespace FamilyApi.Controllers
             if (recipient == null)
                 return NotFound("That person isn't in one of your groups.");
 
-            return await SendAsync(access, recipient, kind);
+            var group = await FindGroupAsync(kind, groupId, me.Id, userId);
+            if (kind == GreetingMessages.Anniversary && group == null)
+                return BadRequest("Pick a group that you both are in.");
+
+            return await SendAsync(me, recipient, kind, group);
         }
 
-        private async Task<IActionResult> SendAsync(GroupAccess access, User recipient, string kind)
+        // An anniversary belongs to a group that has both people in it
+        private async Task<FamilyGroup?> FindGroupAsync(string kind, string? groupId, string senderId, string recipientId)
+        {
+            if (kind != GreetingMessages.Anniversary)
+                return null;
+
+            if (!string.IsNullOrEmpty(groupId) && !ObjectId.TryParse(groupId, out _))
+                return null;
+
+            var filter = Builders<FamilyGroup>.Filter;
+            var both = filter.AnyEq(g => g.MemberIds, senderId) & filter.AnyEq(g => g.MemberIds, recipientId);
+            if (!string.IsNullOrEmpty(groupId))
+                both &= filter.Eq(g => g.Id, groupId);
+
+            return await database.GetCollection<FamilyGroup>("groups").Find(both).FirstOrDefaultAsync();
+        }
+
+        private async Task<IActionResult> SendAsync(User sender, User recipient, string kind, FamilyGroup? group)
         {
             if (!GreetingMessages.IsKnown(kind))
-                return BadRequest("Kind must be christmas or birthday.");
+                return BadRequest("Kind must be christmas, birthday or anniversary.");
             if (string.IsNullOrWhiteSpace(recipient.Email))
                 return BadRequest($"{recipient.Name} hasn't added an email address yet.");
             if (!mail.IsConfigured)
@@ -76,7 +98,7 @@ namespace FamilyApi.Controllers
 
             try
             {
-                var (subject, html) = GreetingMessages.Build(kind, recipient, DateTime.UtcNow.Year, _settings.SiteUrl, await access.SignatureAsync(recipient));
+                var (subject, html) = GreetingMessages.Build(kind, recipient, DateTime.UtcNow.Year, _settings.SiteUrl, sender.Name, group);
                 await mail.SendAsync(recipient.Email, subject, html);
                 return Ok(new { Message = $"Sent to {recipient.Name}" });
             }

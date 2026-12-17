@@ -8,6 +8,8 @@ using MongoDB.Driver;
 namespace FamilyApi.Controllers
 {
     public record GroupNameRequest(string Name);
+    public record GroupCreateRequest(string Name, string? Anniversary);
+    public record AnniversaryRequest(string? Anniversary);
 
     [ApiController]
     [Route("[controller]")]
@@ -44,6 +46,7 @@ namespace FamilyApi.Controllers
                 {
                     id = g.Id,
                     name = g.Name,
+                    anniversary = g.EffectiveAnniversary,
                     members = g.MemberIds.Select(Person),
                     requests = g.RequestIds.Select(Person)
                 }),
@@ -52,7 +55,7 @@ namespace FamilyApi.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> Create([FromBody] GroupNameRequest request)
+        public async Task<IActionResult> Create([FromBody] GroupCreateRequest request)
         {
             var me = await _access.CurrentUserAsync(User);
             if (me?.Id == null)
@@ -62,12 +65,38 @@ namespace FamilyApi.Controllers
             if (name.Length is 0 or > 40)
                 return BadRequest("Use a group name of 1 to 40 characters.");
 
+            // Blank means the group starts today
+            var anniversary = string.IsNullOrWhiteSpace(request.Anniversary) ? DateTime.UtcNow.ToString(DateRules.Format) : request.Anniversary.Trim();
+            if (!DateRules.IsValidPast(anniversary))
+                return BadRequest("The start date must be a past date like 2020-05-31.");
+
             var key = name.ToLowerInvariant();
             if (await _groups.Find(g => g.NameKey == key).AnyAsync())
                 return BadRequest("A group with this name already exists.");
 
-            await _groups.InsertOneAsync(new FamilyGroup { Name = name, NameKey = key, MemberIds = [me.Id] });
+            await _groups.InsertOneAsync(new FamilyGroup { Name = name, NameKey = key, MemberIds = [me.Id], CreatedAt = DateTime.UtcNow, Anniversary = anniversary });
             return Ok();
+        }
+
+        // Any member can correct the date. Blank goes back to the day the group was made.
+        [HttpPut("{id}/anniversary")]
+        public async Task<IActionResult> SetAnniversary(string id, [FromBody] AnniversaryRequest request)
+        {
+            var me = await _access.CurrentUserAsync(User);
+            if (me?.Id == null)
+                return Unauthorized();
+            if (!ObjectId.TryParse(id, out _))
+                return NotFound();
+
+            var value = string.IsNullOrWhiteSpace(request.Anniversary) ? null : request.Anniversary.Trim();
+            if (value != null && !DateRules.IsValidPast(value))
+                return BadRequest("The date must be in the past, like 2020-05-31.");
+
+            var result = await _groups.UpdateOneAsync(
+                Filter.Eq(g => g.Id, id) & Filter.AnyEq(g => g.MemberIds, me.Id),
+                Update.Set(g => g.Anniversary, value));
+
+            return result.MatchedCount == 0 ? NotFound() : Ok();
         }
 
         [HttpPost("join")]
