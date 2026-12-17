@@ -76,12 +76,12 @@ namespace FamilyApi.Controllers
             return Ok(new { me.Name, me.Email, me.Birthday, me.StoryTheme });
         }
 
-        private static readonly string[] StoryThemes = ["auto", "classic", "christmas", "birthday"];
+        private static readonly string[] StoryThemes = ["auto", "classic", "christmas", "birthday", "anniversary"];
 
         private static string? Validate(UserRequest request)
         {
             if (!string.IsNullOrWhiteSpace(request.StoryTheme) && !StoryThemes.Contains(request.StoryTheme.Trim()))
-                return "Story style must be auto, classic, christmas or birthday.";
+                return "Story style must be auto, classic, christmas, birthday or anniversary.";
 
             if (!string.IsNullOrWhiteSpace(request.Email) && !MailAddress.TryCreate(request.Email.Trim(), out _))
                 return "That email address doesn't look right.";
