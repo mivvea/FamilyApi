@@ -48,21 +48,25 @@ namespace FamilyApi.Services
                 return 0;
 
             using var scope = scopes.CreateScope();
-            var users = scope.ServiceProvider.GetRequiredService<IMongoDatabase>().GetCollection<User>("users");
+            var database = scope.ServiceProvider.GetRequiredService<IMongoDatabase>();
+            var access = new GroupAccess(database);
+            var users = database.GetCollection<User>("users");
             var recipients = await users.Find(u => u.Email != null && u.Email != "").ToListAsync(cancellation);
+            var groups = (await database.GetCollection<FamilyGroup>("groups").Find(Builders<FamilyGroup>.Filter.Empty).ToListAsync(cancellation))
+                .Where(g => DateRules.FallsOn(g.EffectiveAnniversary, now))
+                .ToList();
 
             var sent = 0;
             foreach (var user in recipients)
             {
-                foreach (var kind in DueGreetings(user, now))
+                foreach (var (kind, key, group) in DueGreetings(user, now, groups))
                 {
-                    var key = $"{kind}-{now.Year}";
                     if (user.GreetingsSent?.Contains(key) == true)
                         continue;
 
                     try
                     {
-                        var (subject, html) = GreetingMessages.Build(kind, user, now.Year, _settings.SiteUrl);
+                        var (subject, html) = GreetingMessages.Build(kind, user, now.Year, _settings.SiteUrl, await access.SignatureAsync(user), group);
                         await mail.SendAsync(user.Email!, subject, html);
                         // Remembered only after it went out, so a failed send is tried again later
                         await users.UpdateOneAsync(u => u.Id == user.Id, Builders<User>.Update.AddToSet(u => u.GreetingsSent, key), cancellationToken: cancellation);
@@ -77,23 +81,17 @@ namespace FamilyApi.Services
             return sent;
         }
 
-        public IEnumerable<string> DueGreetings(User user, DateTime today)
+        // What this user should get today. "groupsToday" are the groups whose anniversary is today.
+        public IEnumerable<(string Kind, string Key, FamilyGroup? Group)> DueGreetings(User user, DateTime today, IEnumerable<FamilyGroup> groupsToday)
         {
             if (today.ToString("MM-dd") == _settings.ChristmasDate)
-                yield return GreetingMessages.Christmas;
+                yield return (GreetingMessages.Christmas, $"christmas-{today.Year}", null);
 
-            if (IsBirthday(user.Birthday, today))
-                yield return GreetingMessages.Birthday;
-        }
+            if (DateRules.FallsOn(user.Birthday, today))
+                yield return (GreetingMessages.Birthday, $"birthday-{today.Year}", null);
 
-        // People born on 29 February celebrate on the 28th in other years
-        public static bool IsBirthday(string? birthday, DateTime today)
-        {
-            if (!DateOnly.TryParseExact(birthday, "yyyy-MM-dd", out var date))
-                return false;
-            if (date.Month == 2 && date.Day == 29 && !DateTime.IsLeapYear(today.Year))
-                return today.Month == 2 && today.Day == 28;
-            return date.Month == today.Month && date.Day == today.Day;
+            foreach (var group in groupsToday.Where(g => user.Id != null && g.MemberIds.Contains(user.Id)))
+                yield return (GreetingMessages.Anniversary, $"anniversary-{group.Id}-{today.Year}", group);
         }
 
         private TimeZoneInfo FindZone()

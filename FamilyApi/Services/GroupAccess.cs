@@ -21,6 +21,25 @@ namespace FamilyApi.Services
             return await _users.Find(u => u.Id == id).FirstOrDefaultAsync();
         }
 
+        // "Family (Tom, Anna)": each of the user's groups with the other members, for signing greetings
+        public async Task<string> SignatureAsync(User user)
+        {
+            if (user.Id == null)
+                return "FamilyApp";
+
+            var groups = await _groups.Find(Builders<FamilyGroup>.Filter.AnyEq(g => g.MemberIds, user.Id)).ToListAsync();
+            var ids = groups.SelectMany(g => g.MemberIds).Distinct().ToList();
+            var names = (await _users.Find(Builders<User>.Filter.In(u => u.Id, ids)).ToListAsync()).ToDictionary(u => u.Id!, u => u.Name);
+
+            var parts = groups.Select(group =>
+            {
+                var others = group.MemberIds.Where(id => id != user.Id && names.ContainsKey(id)).Select(id => names[id]).ToList();
+                return others.Count == 0 ? group.Name : $"{group.Name} ({string.Join(", ", others)})";
+            }).ToList();
+
+            return parts.Count == 0 ? "FamilyApp" : string.Join(", ", parts);
+        }
+
         public async Task<List<string>> VisibleIdsAsync(string userId)
         {
             var filter = Builders<FamilyGroup>.Filter.AnyEq(g => g.MemberIds, userId);
