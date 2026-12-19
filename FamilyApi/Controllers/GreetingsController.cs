@@ -36,20 +36,20 @@ namespace FamilyApi.Controllers
         // Sends the signed-in user a sample, to check the mail settings and the look
         [Authorize]
         [HttpPost("test")]
-        public async Task<IActionResult> Test([FromQuery] string kind = GreetingMessages.Christmas, [FromQuery] string? groupId = null)
+        public async Task<IActionResult> Test([FromQuery] string kind = GreetingMessages.Christmas, [FromQuery] string? groupId = null, [FromQuery] string? note = null)
         {
             var access = new GroupAccess(database);
             var me = await access.CurrentUserAsync(User);
             if (me?.Id == null)
                 return Unauthorized();
 
-            return await SendAsync(me, me, kind, await FindGroupAsync(kind, groupId, me.Id, me.Id));
+            return await SendAsync(me, me, kind, await FindGroupAsync(kind, groupId, me.Id, me.Id), note);
         }
 
         // Sends a greeting to someone who shares a group with the signed-in user, signed with the sender's name
         [Authorize]
         [HttpPost("send")]
-        public async Task<IActionResult> Send([FromQuery] string userId, [FromQuery] string kind, [FromQuery] string? groupId = null)
+        public async Task<IActionResult> Send([FromQuery] string userId, [FromQuery] string kind, [FromQuery] string? groupId = null, [FromQuery] string? note = null)
         {
             var access = new GroupAccess(database);
             var me = await access.CurrentUserAsync(User);
@@ -67,7 +67,7 @@ namespace FamilyApi.Controllers
             if (kind == GreetingMessages.Anniversary && group == null)
                 return BadRequest("Pick a group that you both are in.");
 
-            return await SendAsync(me, recipient, kind, group);
+            return await SendAsync(me, recipient, kind, group, note);
         }
 
         // An anniversary belongs to a group that has both people in it
@@ -87,8 +87,10 @@ namespace FamilyApi.Controllers
             return await database.GetCollection<FamilyGroup>("groups").Find(both).FirstOrDefaultAsync();
         }
 
-        private async Task<IActionResult> SendAsync(User sender, User recipient, string kind, FamilyGroup? group)
+        private async Task<IActionResult> SendAsync(User sender, User recipient, string kind, FamilyGroup? group, string? note)
         {
+            if (note?.Length > 300)
+                return BadRequest("Keep the note under 300 characters.");
             if (!GreetingMessages.IsKnown(kind))
                 return BadRequest("Kind must be christmas, birthday or anniversary.");
             if (string.IsNullOrWhiteSpace(recipient.Email))
@@ -98,7 +100,7 @@ namespace FamilyApi.Controllers
 
             try
             {
-                var (subject, html) = GreetingMessages.Build(kind, recipient, DateTime.UtcNow.Year, _settings.SiteUrl, sender.Name, group);
+                var (subject, html) = GreetingMessages.Build(kind, recipient, DateTime.UtcNow.Year, _settings.SiteUrl, sender.Name, group, note);
                 await mail.SendAsync(recipient.Email, subject, html);
                 return Ok(new { Message = $"Sent to {recipient.Name}" });
             }
