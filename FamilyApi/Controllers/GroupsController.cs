@@ -36,8 +36,13 @@ namespace FamilyApi.Controllers
 
             var ids = mine.SelectMany(g => g.MemberIds.Concat(g.RequestIds)).Distinct().ToList();
             var users = await _users.Find(Builders<User>.Filter.In(u => u.Id, ids)).ToListAsync();
-            var names = users.ToDictionary(u => u.Id!, u => u.Name);
-            object Person(string id) => new { id, name = names.GetValueOrDefault(id, "Unknown") };
+            var byId = users.ToDictionary(u => u.Id!);
+            // Birthday and whether an email is saved help group members greet each other. The address itself stays private.
+            object Person(string id)
+            {
+                byId.TryGetValue(id, out var user);
+                return new { id, name = user?.Name ?? "Unknown", birthday = user?.Birthday, hasEmail = !string.IsNullOrWhiteSpace(user?.Email) };
+            }
 
             return Ok(new
             {
