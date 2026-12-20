@@ -10,6 +10,7 @@ namespace FamilyApi.Controllers
     public record GroupNameRequest(string Name);
     public record GroupCreateRequest(string Name, string? Anniversary);
     public record AnniversaryRequest(string? Anniversary);
+    public record GroupEditRequest(string Name, string? Anniversary);
 
     [ApiController]
     [Route("[controller]")]
@@ -36,12 +37,17 @@ namespace FamilyApi.Controllers
 
             var ids = mine.SelectMany(g => g.MemberIds.Concat(g.RequestIds)).Distinct().ToList();
             var users = await _users.Find(Builders<User>.Filter.In(u => u.Id, ids)).ToListAsync();
+            // The website asks for this every half minute while it is open, which is what "online" means
+            var now = DateTime.UtcNow;
+            await _users.UpdateOneAsync(u => u.Id == me.Id, Builders<User>.Update.Set(u => u.LastSeenAt, now));
+
             var byId = users.ToDictionary(u => u.Id!);
             // Birthday and whether an email is saved help group members greet each other. The address itself stays private.
             object Person(string id)
             {
                 byId.TryGetValue(id, out var user);
-                return new { id, name = user?.Name ?? "Unknown", birthday = user?.Birthday, hasEmail = !string.IsNullOrWhiteSpace(user?.Email) };
+                DateTime? seen = id == me.Id ? now : user?.LastSeenAt == null ? null : DateTime.SpecifyKind(user.LastSeenAt.Value, DateTimeKind.Utc);
+                return new { id, name = user?.Name ?? "Unknown", photo = user?.Photo, birthday = user?.Birthday, hasEmail = !string.IsNullOrWhiteSpace(user?.Email), lastSeen = seen };
             }
 
             return Ok(new
@@ -68,7 +74,9 @@ namespace FamilyApi.Controllers
 
             var name = request.Name.Trim();
             if (name.Length is 0 or > 40)
-                return BadRequest("Use a group name of 1 to 40 characters.");
+                return BadRequest("Use a family name of 1 to 40 characters.");
+            if (await _groups.Find(Filter.AnyEq(g => g.MemberIds, me.Id)).AnyAsync())
+                return BadRequest("You are already in a family. Leave it first.");
 
             // Blank means the group starts today
             var anniversary = string.IsNullOrWhiteSpace(request.Anniversary) ? DateTime.UtcNow.ToString(DateRules.Format) : request.Anniversary.Trim();
@@ -77,10 +85,39 @@ namespace FamilyApi.Controllers
 
             var key = name.ToLowerInvariant();
             if (await _groups.Find(g => g.NameKey == key).AnyAsync())
-                return BadRequest("A group with this name already exists.");
+                return BadRequest("A family with this name already exists.");
 
             await _groups.InsertOneAsync(new FamilyGroup { Name = name, NameKey = key, MemberIds = [me.Id], CreatedAt = DateTime.UtcNow, Anniversary = anniversary });
             return Ok();
+        }
+
+        // Rename the family and change its start date in one go
+        [HttpPut("{id}")]
+        public async Task<IActionResult> Edit(string id, [FromBody] GroupEditRequest request)
+        {
+            var me = await _access.CurrentUserAsync(User);
+            if (me?.Id == null)
+                return Unauthorized();
+            if (!ObjectId.TryParse(id, out _))
+                return NotFound();
+
+            var name = request.Name.Trim();
+            if (name.Length is 0 or > 40)
+                return BadRequest("Use a family name of 1 to 40 characters.");
+
+            var anniversary = string.IsNullOrWhiteSpace(request.Anniversary) ? null : request.Anniversary.Trim();
+            if (anniversary != null && !DateRules.IsValidPast(anniversary))
+                return BadRequest("The date must be in the past, like 2020-05-31.");
+
+            var key = name.ToLowerInvariant();
+            if (await _groups.Find(g => g.NameKey == key && g.Id != id).AnyAsync())
+                return BadRequest("A family with this name already exists.");
+
+            var result = await _groups.UpdateOneAsync(
+                Filter.Eq(g => g.Id, id) & Filter.AnyEq(g => g.MemberIds, me.Id),
+                Update.Set(g => g.Name, name).Set(g => g.NameKey, key).Set(g => g.Anniversary, anniversary));
+
+            return result.MatchedCount == 0 ? NotFound() : Ok();
         }
 
         // Any member can correct the date. Blank goes back to the day the group was made.
@@ -114,9 +151,12 @@ namespace FamilyApi.Controllers
             var key = request.Name.Trim().ToLowerInvariant();
             var group = await _groups.Find(g => g.NameKey == key).FirstOrDefaultAsync();
             if (group == null)
-                return NotFound("No group has that name.");
+                return NotFound("No family has that name.");
             if (group.MemberIds.Contains(me.Id))
-                return BadRequest("You are already in this group.");
+                return BadRequest("You are already in this family.");
+            // One family per person
+            if (await _groups.Find(Filter.AnyEq(g => g.MemberIds, me.Id)).AnyAsync())
+                return BadRequest("You are already in a family. Leave it first.");
 
             await _groups.UpdateOneAsync(Filter.Eq(g => g.Id, group.Id), Update.AddToSet(g => g.RequestIds, me.Id));
             return Ok();
@@ -131,6 +171,13 @@ namespace FamilyApi.Controllers
                 return Unauthorized();
             if (!ObjectId.TryParse(id, out _))
                 return NotFound();
+
+            // Someone who joined another family in the meantime can't be added to a second one
+            if (await _groups.Find(Filter.AnyEq(g => g.MemberIds, userId)).AnyAsync())
+            {
+                await _groups.UpdateOneAsync(Filter.Eq(g => g.Id, id), Update.Pull(g => g.RequestIds, userId));
+                return BadRequest("That person is already in another family.");
+            }
 
             var filter = Filter.Eq(g => g.Id, id)
                 & Filter.AnyEq(g => g.MemberIds, me.Id)
